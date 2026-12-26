@@ -6,14 +6,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: get iOS SDK
-        run: git clone --depth 1 https://github.com/theos/sdks.git
+
+      - name: install cross toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+
+      - name: get + extract iOS SDK
+        run: |
+          git clone --depth 1 https://github.com/theos/sdks.git
+          cd sdks
+          tar -xf iPhoneOS15.5.sdk.tar.xz
+
       - name: compile
         run: |
           clang -dynamiclib -arch arm64 -target arm64-apple-ios15.1 \
+            -fuse-ld=lld \
             -isysroot sdks/iPhoneOS15.5.sdk \
             -framework Foundation -framework UIKit \
             GleamUnlock.m -o GleamUnlock.dylib
+
       - uses: actions/upload-artifact@v4
         with:
           name: GleamUnlock-dylib
