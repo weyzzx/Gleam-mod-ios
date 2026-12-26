@@ -10,20 +10,37 @@ jobs:
       - name: install cross toolchain
         run: sudo apt-get update && sudo apt-get install -y clang lld git-lfs
 
-      - name: get + extract iOS SDK
+      - name: clone SDK repo + show what's actually in it
         run: |
           git lfs install
           git clone --depth 1 https://github.com/theos/sdks.git
+          echo "--- repo root ---"
+          ls -la sdks/
+          echo "--- any .tar.xz / .tar.gz anywhere ---"
+          find sdks/ -iname "*.tar.*"
+
+      - name: pull + extract the first iPhoneOS SDK archive found
+        run: |
           cd sdks
-          git lfs pull --include "iPhoneOS15.5.sdk.tar.xz"
-          ls -la iPhoneOS15.5.sdk.tar.xz
-          tar -xf iPhoneOS15.5.sdk.tar.xz
+          ARCHIVE=$(find . -iname "*iphoneos*.sdk.tar.*" | sort -V | tail -n1)
+          if [ -z "$ARCHIVE" ]; then
+            echo "NONE FOUND — see the listing in the previous step, paste it back"
+            exit 1
+          fi
+          echo "using: $ARCHIVE"
+          git lfs pull --include "$ARCHIVE"
+          ls -la "$ARCHIVE"
+          tar -xf "$ARCHIVE"
+          find . -maxdepth 1 -iname "*.sdk" > ../sdk_dir.txt
+          cat ../sdk_dir.txt
 
       - name: compile
         run: |
+          SDK_PATH="sdks/$(cat sdk_dir.txt | head -n1 | sed 's|^\./||')"
+          echo "isysroot: $SDK_PATH"
           clang -dynamiclib -arch arm64 -target arm64-apple-ios15.1 \
             -fuse-ld=lld \
-            -isysroot sdks/iPhoneOS15.5.sdk \
+            -isysroot "$SDK_PATH" \
             -framework Foundation -framework UIKit \
             GleamUnlock.m -o GleamUnlock.dylib
 
