@@ -8,12 +8,15 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: install cross toolchain
-        run: sudo apt-get update && sudo apt-get install -y clang lld
+        run: sudo apt-get update && sudo apt-get install -y clang lld git-lfs
 
       - name: get + extract iOS SDK
         run: |
+          git lfs install
           git clone --depth 1 https://github.com/theos/sdks.git
           cd sdks
+          git lfs pull --include "iPhoneOS15.5.sdk.tar.xz"
+          ls -la iPhoneOS15.5.sdk.tar.xz
           tar -xf iPhoneOS15.5.sdk.tar.xz
 
       - name: compile
