@@ -32,6 +32,17 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <dispatch/dispatch.h> // dispatch_async/dispatch_get_main_queue — explicit
+                               // instead of relying on Foundation's umbrella to
+                               // pull it in transitively on this SDK build
+
+// forward-declared here, ABOVE the constructor that calls it — the compiler
+// reads top to bottom, so the symbol has to exist before gleam_unlock_init
+// references it. real @implementation is further down, unchanged.
+@interface GleamUnlockPoke : NSObject
++ (void)pokeUntilReady;
++ (BOOL)forceActive;
+@end
 
 __attribute__((constructor))
 static void gleam_unlock_init(void) {
@@ -43,11 +54,6 @@ static void gleam_unlock_init(void) {
         [GleamUnlockPoke pokeUntilReady];
     });
 }
-
-@interface GleamUnlockPoke : NSObject
-+ (void)pokeUntilReady;
-+ (BOOL)forceActive;
-@end
 
 @implementation GleamUnlockPoke
 
