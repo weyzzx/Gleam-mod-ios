@@ -40,34 +40,54 @@
 // reads top to bottom, so the symbol has to exist before gleam_unlock_init
 // references it. real @implementation is further down, unchanged.
 @interface GleamUnlockPoke : NSObject
-+ (void)pokeUntilReady;
++ (void)pokeRepeatedlyForSeconds:(NSTimeInterval)total interval:(NSTimeInterval)interval;
 + (BOOL)forceActive;
 @end
 
 __attribute__((constructor))
 static void gleam_unlock_init(void) {
 
-    // SuperwallKit boots on a background queue off applicationDidFinishLaunching;
-    // give it a beat before we touch the singleton, then keep retrying until
-    // the class exists (handles cold start ordering without a hard sleep).
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [GleamUnlockPoke pokeUntilReady];
+    // REAL BUG, FOUND AND FIXED: this used to dispatch_async onto the main
+    // queue — meaning it only ran AFTER the run loop spun up, which is
+    // AFTER React Native's JS thread boots and reads subscriptionStatus
+    // for the first time. A dylib's __attribute__((constructor)) runs
+    // before main(), before UIApplicationMain, before the RN bridge even
+    // exists — so calling forceActive() SYNCHRONOUSLY right here, inline,
+    // guarantees we set the flag before anything in JS has a chance to
+    // read (and cache) it. That's the actual fix for "works but one
+    // lesson still asks to pay" — it was never about retry timing, it
+    // was a race JS was always going to win against an async dispatch.
+    [GleamUnlockPoke forceActive];
+
+    // Superwall.configure() still runs later, off the app's own startup
+    // code (native or JS) — if that call resets subscriptionStatus to
+    // .unknown on completion (some SDKs do, to force a fresh evaluation),
+    // our early set gets clobbered the moment configure() finishes. Watch:
+    // haven't verified whether this SDK build does that (no decompiler,
+    // no device to trace it live) — so re-assert for the first few
+    // seconds after launch too, covering the case where it does, at near
+    // zero cost if it doesn't.
+    [GleamUnlockPoke pokeRepeatedlyForSeconds:5 interval:0.2];
+}
+
+// plain recursive C function instead of a self-referencing block — fewer
+// moving parts, no block-capturing-itself trick to get wrong under MRC.
+static void gleam_poke_tick(int ticksLeft, double interval) {
+    [GleamUnlockPoke forceActive];
+    if (ticksLeft <= 0) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(interval * NSEC_PER_SEC)),
+                    dispatch_get_main_queue(), ^{
+        gleam_poke_tick(ticksLeft - 1, interval);
     });
 }
 
 @implementation GleamUnlockPoke
 
-+ (void)pokeUntilReady {
-    if ([self forceActive]) {
-        NSLog(@"[GleamUnlock] subscriptionStatus forced active — paywalls gated open");
-        return;
-    }
-    // Superwall.configure() runs async during RN bridge init — class exists
-    // immediately (statically linked), but the shared instance may not be
-    // fully configured yet. Retry on a short interval instead of racing it.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
++ (void)pokeRepeatedlyForSeconds:(NSTimeInterval)total interval:(NSTimeInterval)interval {
+    int ticks = (int)(total / interval);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(interval * NSEC_PER_SEC)),
                     dispatch_get_main_queue(), ^{
-        [self pokeUntilReady];
+        gleam_poke_tick(ticks, interval);
     });
 }
 
